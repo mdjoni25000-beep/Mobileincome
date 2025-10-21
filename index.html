@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ANAMUL</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali&display=swap" rel="stylesheet">
+
+<!-- Telegram SDK -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<!-- Monetag Script -->
+<script src='//libtl.com/sdk.js' data-zone='10050566' data-sdk='show_10050566'></script>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
+
+<style>
+body { font-family: 'Noto Sans Bengali', Arial, sans-serif; background-color: #FFFF00; color: #fff; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; text-align: center; }
+.container { background: rgba(255,255,255,0.95); padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); width: 90%; max-width: 400px; color: #000; display:none; }
+h1 { color: #d50000; }
+.btn { background-color: #d50000; color: white; border: none; padding: 12px; border-radius: 8px; font-size: 1.1em; cursor: pointer; transition: 0.3s; width: 100%; margin-top: 8px; }
+.btn:hover { background-color: #b71c1c; }
+input { width: 95%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 8px; }
+#question { font-size: 2em; margin: 20px 0; color: #d50000; font-weight: bold; }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#feedback { margin-top: 15px; font-size: 1.1em; font-weight: bold; min-height: 25px; }
+#score-container { margin-top: 20px; font-size: 1.2em; font-weight: bold; cursor: pointer; color: #d50000; }
+.rate-info { background: #ffe0e0; padding: 10px; border-radius: 8px; margin-bottom: 10px; color: #c62828; font-weight: bold; }
+#leaderboard-list { text-align: left; margin-top: 15px; }
+.leaderboard-item { padding: 8px; border-bottom: 1px solid #ccc; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<!-- লগইন / সাইনআপ -->
+<div class="container" id="auth-page">
+  <h1>লগইন বা সাইনআপ</h1>
+  <input type="text" id="userName" placeholder="আপনার নাম"><br>
+  <input type="email" id="userEmail" placeholder="আপনার Gmail"><br>
+  <input type="password" id="userPassword" placeholder="আপনার পাসওয়ার্ড"><br>
+  <button class="btn" onclick="signup()">সাইনআপ</button>
+  <button class="btn" onclick="login()">লগইন</button>
+  <div id="feedback" style="color:red; margin-top:10px;"></div>
+</div>
+
+<!-- কুইজ -->
+<div class="container" id="quiz-page">
+  <h1>গণিত কুইজ</h1>
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
+    <div id="score-container" style="cursor:pointer;">ব্যালেন্স: <span id="score">0</span> টাকা</div>
+    <button class="btn" style="background-color:#ff9800;width:auto;padding:8px 12px;margin-left:5px;" onclick="copyReferLink()">রেফার</button>
+  </div>
+  <button class="btn" onclick="showLeaderboard()">Leaderboard দেখুন</button>
+  <hr>
+  <div id="quiz-container">
+    <div id="question">লোড হচ্ছে...</div>
+    <div id="feedback"></div>
+    <div class="options" id="options"></div>
+  </div>
+</div>
+
+<!-- উত্তোলন / রিচার্জ -->
+<div class="container" id="withdraw-page">
+  <h1>উত্তোলন / রিচার্জ</h1>
+  <div class="rate-info">
+    100 পয়েন্ট = 1 টাকা<br>
+    রিচার্জের জন্য ন্যূনতম পরিমাণ: 20 টাকা<br>
+    বিকাশ উত্তোলনের জন্য ন্যূনতম পরিমাণ: 100 টাকা
+  </div>
+  <p>আপনার ব্যালেন্স: <span id="withdraw-points">0</span> টাকা</p>
+  <input type="number" id="withdraw-amount" placeholder="পরিমাণ লিখুন (টাকা)"><br>
+  <input type="text" id="number" placeholder="আপনার মোবাইল নম্বর"><br>
+  <button class="btn" onclick="submitWithdraw('recharge')">রিচার্জ করুন</button>
+  <button class="btn" onclick="submitWithdraw('bkash')">বিকাশ উত্তোলন</button><br><br>
+  <button class="btn" onclick="goBack()">পেছনে যান</button>
+</div>
+
+<!-- Leaderboard -->
+<div class="container" id="leaderboard-page">
+  <h1>Leaderboard</h1>
+  <div id="leaderboard-list"></div>
+  <button class="btn" onclick="closeLeaderboard()">পেছনে যান</button>
+</div>
+
+<script>
+const tg = window.Telegram?.WebApp || {};
+try{ if(tg.ready) tg.ready(); }catch(e){}
+
+// ==== Firebase Config ====
+const firebaseConfig = {
+  apiKey: "AIzaSyC0qS8wZAbX46I3-yO4Cs5YdAxi_YJ5ZKE",
+  authDomain: "mobileincome-85c62.firebaseapp.com",
+  databaseURL: "https://mobileincome-85c62-default-rtdb.firebaseio.com",
+  projectId: "mobileincome-85c62",
+  storageBucket: "mobileincome-85c62.firebasestorage.app",
+  messagingSenderId: "88382161037",
+  appId: "1:88382161037:web:ad562521a404b89813a2c4",
+  measurementId: "G-6SQ58L357R"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const auth = firebase.auth();
+
+const authPage = document.getElementById('auth-page');
+const quizPage = document.getElementById('quiz-page');
+const withdrawPage = document.getElementById('withdraw-page');
+const leaderboardPage = document.getElementById('leaderboard-page');
+const scoreContainer = document.getElementById('score-container');
+const withdrawPoints = document.getElementById('withdraw-points');
+const scoreEl = document.getElementById('score');
+const questionEl = document.getElementById('question');
+const optionsEl = document.getElementById('options');
+const feedbackEl = document.getElementById('feedback');
+
+let score = 0, answered = 0, correctAns = 0;
+let adCounter = 0;
+let userRefLink = '';
+
+// Auth State
+auth.onAuthStateChanged(user => {
+  if(user){
+    authPage.style.display='none';
+    quizPage.style.display='block';
+
+    userRefLink = `https://t.me/Mobileincome00_bot?start=${user.uid}`;
+
+    db.ref('users/'+user.uid+'/score').once('value').then(snap=>{
+      score = (snap.val()||0)/100;
+      scoreEl.innerText = score.toFixed(2);
+      generateQuestion();
+    });
+  } else {
+    authPage.style.display='block';
+    quizPage.style.display='none';
+    withdrawPage.style.display='none';
+    leaderboardPage.style.display='none';
+  }
+});
+
+// Signup/Login
+function signup(){
+  const name = document.getElementById('userName').value.trim();
+  const email = document.getElementById('userEmail').value.trim();
+  const password = document.getElementById('userPassword').value.trim();
+  if(!name||!email||!password) return feedbackEl.innerText="সব ফিল্ড পূরণ করুন!";
+
+  auth.createUserWithEmailAndPassword(email,password)
+    .then(res=>{
+      const uid = res.user.uid;
+      const urlParams = new URLSearchParams(window.location.search);
+      const referrerId = urlParams.get("start");
+
+      db.ref('users/'+uid).set({name,email,score:0, referredBy: referrerId||null});
+
+      if(referrerId) handleReferral(referrerId);
+
+      feedbackEl.innerText="সাইনআপ সফল! স্বাগতম "+name;
+      userRefLink = `https://t.me/Mobileincome00_bot?start=${uid}`;
+    })
+    .catch(err=>feedbackEl.innerText=err.message);
+}
+
+function login(){
+  const email = document.getElementById('userEmail').value.trim();
+  const password = document.getElementById('userPassword').value.trim();
+  if(!email||!password) return feedbackEl.innerText="ইমেল ও পাসওয়ার্ড দিন!";
+  auth.signInWithEmailAndPassword(email,password)
+    .then(()=>feedbackEl.innerText="লগইন সফল!")
+    .catch(err=>feedbackEl.innerText=err.message);
+}
+
+// রেফার হ্যান্ডলার
+function handleReferral(referrerId){
+  db.ref('users/'+referrerId+'/score').transaction(s=>{
+    return (s||0)+100;
+  }).then(()=>console.log("রেফার পয়েন্ট যোগ হয়েছে!"))
+    .catch(err=>console.error(err));
+}
+
+// রেফার লিঙ্ক কপি
+function copyReferLink(){
+  navigator.clipboard.writeText(userRefLink)
+    .then(()=> alert("রেফার লিংক কপি হয়েছে! প্রতি রেফারের জন্য ১০০ পয়েন্ট পাবে।"))
+    .catch(err=> console.error(err));
+}
+
+// Withdraw
+scoreContainer.onclick = ()=> {
+  quizPage.style.display='none';
+  withdrawPage.style.display='block';
+  withdrawPoints.innerText = score.toFixed(2);
+};
+
+function goBack(){ withdrawPage.style.display='none'; quizPage.style.display='block'; }
+
+// Quiz
+function generateQuestion(){
+  const n1 = Math.floor(Math.random()*10)+1;
+  const n2 = Math.floor(Math.random()*10)+1;
+  correctAns = n1+n2;
+  questionEl.innerText=`${n1} + ${n2} = ?`;
+  const opts = new Set([correctAns]);
+  while(opts.size<4) opts.add(correctAns + Math.floor(Math.random()*10) - 5);
+  const arr = [...opts];
+  arr.sort(()=>Math.random()-0.5);
+  displayOptions(arr);
+}
+
+function displayOptions(opts){
+  optionsEl.innerHTML='';
+  opts.forEach(o=>{
+    const btn = document.createElement('button');
+    btn.className='btn';
+    btn.innerText=o;
+    btn.onclick = ()=>checkAnswer(o);
+    optionsEl.appendChild(btn);
+  });
+}
+
+// Monetag এড দেখানোর ফাংশন
+function showAd(){
+    try{
+        if(typeof window.show_10050566 === 'function'){
+            window.show_10050566();  // Monetag এড দেখাবে
+        } else {
+            console.warn("Monetag function not available");
+        }
+    } catch(e){
+        console.error("Ad show failed", e);
+    }
+}
+
+function checkAnswer(a){
+  if(a===correctAns){
+    feedbackEl.style.color='green';
+    feedbackEl.innerText='সঠিক উত্তর!';
+    score += 0.09;
+    updateScore();
+
+    // Monetag এড দেখানো
+    adCounter++;
+    if(adCounter % 1 === 0){ // প্রতিটি সঠিক উত্তরের পরে এড
+        showAd();
+    }
+
+  } else {
+    feedbackEl.style.color='red';
+    feedbackEl.innerText=`ভুল উত্তর! সঠিক উত্তর: ${correctAns}`;
+  }
+  setTimeout(()=>{ feedbackEl.innerText=''; generateQuestion(); },800);
+}
+
+function updateScore(){
+  scoreEl.innerText = score.toFixed(2);
+  const user = auth.currentUser;
+  if(user){
+    db.ref('users/'+user.uid+'/score').set(Math.round(score*100)).catch(err=>console.error(err));
+  }
+}
+
+// Withdraw submit
+function submitWithdraw(type){
+  const amount = parseFloat(document.getElementById('withdraw-amount').value);
+  const number = document.getElementById('number').value.trim();
+  const user = auth.currentUser;
+  if(!user){ feedbackEl.innerText="আপনাকে লগইন করতে হবে!"; return; }
+  if(!amount||amount<=0){ feedbackEl.innerText="সঠিক পরিমাণ লিখুন!"; return; }
+  if(!number){ feedbackEl.innerText="মোবাইল নম্বর লিখুন!"; return; }
+  if(amount>score){ feedbackEl.innerText="ব্যালেন্স পর্যাপ্ত নয়!"; return; }
+  if(type==='recharge' && amount<20){ feedbackEl.innerText="রিচার্জের জন্য ন্যূনতম ২০ টাকা প্রয়োজন!"; return; }
+  if(type==='bkash' && amount<100){ feedbackEl.innerText="বিকাশ উত্তোলনের জন্য ন্যূনতম ১০০ টাকা প্রয়োজন!"; return; }
+
+  const req = {uid:user.uid,email:user.email,amount,number,type,time:new Date().toISOString(),status:"pending"};
+  db.ref('withdrawRequests/').push(req)
+    .then(()=>{
+      feedbackEl.innerText = type==='recharge'?'রিচার্জ রিকোয়েস্ট পাঠানো হয়েছে!':'বিকাশ উত্তোলন রিকোয়েস্ট পাঠানো হয়েছে!';
+      score -= amount; updateScore(); goBack();
+    })
+    .catch(err=>feedbackEl.innerText=err.message);
+}
+
+// Leaderboard
+function showLeaderboard(){
+  quizPage.style.display='none';
+  leaderboardPage.style.display='block';
+  const listEl = document.getElementById('leaderboard-list');
+  listEl.innerHTML='লোড হচ্ছে...';
+  db.ref('users').orderByChild('score').limitToLast(50).once('value').then(snapshot=>{
+    const users=[];
+    snapshot.forEach(snap=>{
+      const data=snap.val();
+      users.push({name:data.name || 'অজানা', score: (data.score||0)/100});
+    });
+    users.sort((a,b)=>b.score-a.score);
+    listEl.innerHTML='';
+    users.forEach((u,i)=>{
+      const div=document.createElement('div');
+      div.className='leaderboard-item';
+      div.innerText=`${i+1}. ${u.name} - ${u.score.toFixed(2)} টাকা`;
+      listEl.appendChild(div);
+    });
+  }).catch(err=>{ listEl.innerText='লোড করতে সমস্যা হয়েছে।'; console.error(err); });
+}
+
+function closeLeaderboard(){ leaderboardPage.style.display='none'; quizPage.style.display='block'; }
+</script>
+</body>
+</html>
